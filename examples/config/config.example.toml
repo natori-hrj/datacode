@@ -1,0 +1,45 @@
+# Example DataCode configuration.
+#
+# Copy to ~/.config/datacode/config.toml
+# (or $XDG_CONFIG_HOME/datacode/config.toml if that is set).
+#
+# Keep credentials out of this file. Every secret is read from an environment
+# variable named here, never written here.
+
+[provider]
+# Which provider to use by default — one of the [provider.*] names below.
+default = "anthropic"
+
+# --- API key -----------------------------------------------------------------
+[provider.anthropic]
+type = "anthropic"
+model = "claude-opus-5"
+# Defaults to ANTHROPIC_API_KEY when omitted.
+api_key_env = "ANTHROPIC_API_KEY"
+
+# --- OAuth token -------------------------------------------------------------
+# For a token issued by `claude setup-token`, which bills to that account's
+# own subscription.
+[provider.subscription]
+type = "anthropic"
+auth = "oauth"
+token_env = "CLAUDE_CODE_OAUTH_TOKEN"
+
+# --- Through a proxy ---------------------------------------------------------
+# Any endpoint that speaks the same API works by changing base_url; the adapter
+# is unchanged.
+[provider.proxy]
+type = "anthropic"
+model = "claude-opus-5"
+base_url = "https://proxy.example.com/anthropic"
+api_key_env = "PROXY_API_KEY"
+
+[agent]
+# How hard to think: low | medium | high | xhigh | max
+effort = "high"
+
+# The system prompt is yours to write. Point this at your own file and its
+# contents replace the built-in prompt entirely — the built-in one only
+# explains the tools and takes no position on anything else.
+#
+# system_prompt_file = "~/.config/datacode/system.md"

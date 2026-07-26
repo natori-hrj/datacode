@@ -1,0 +1,24 @@
+node_modules/
+dist/
+*.tsbuildinfo
+
+# Credentials
+.env
+.env.*
+!.env.example
+
+# Data files. This is a public repository — never commit these.
+*.parquet
+*.csv
+*.tsv
+*.xlsx
+*.db
+*.duckdb
+data/
+fixtures/private/
+
+# Local notes and scratch space
+.datacode/
+docs/design.md
+
+.DS_Store

@@ -1,0 +1,20 @@
+{
+  "name": "@datacode/core",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^0.115.0",
+    "@datacode/shared": "*",
+    "@duckdb/node-api": "^1.5.5-r.1",
+    "smol-toml": "^1.7.0"
+  }
+}
