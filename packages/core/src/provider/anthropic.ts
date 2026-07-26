@@ -5,6 +5,47 @@ import type { LanguageModel, ModelRequest, ModelResponse } from "./types.ts";
 /** Required when authenticating with an OAuth token instead of an API key. */
 const OAUTH_BETA_HEADER = "oauth-2025-04-20";
 
+export interface ResolvedAuth {
+  /** null disables the SDK's own environment fallback. */
+  apiKey: string | null;
+  authToken: string | null;
+  baseURL?: string;
+}
+
+/**
+ * Decide which single credential to authenticate with.
+ *
+ * The SDK sends both an X-Api-Key and an Authorization header whenever both
+ * values are set, and the API rejects that. It also falls back to the
+ * environment for whichever option is left out, so omitting one is not enough
+ * to disable it — the unused one has to be explicitly null.
+ *
+ * An OAuth token wins when both are available: it is the more deliberate
+ * choice, since it only appears if someone ran `claude setup-token`.
+ */
+export function resolveAuth(
+  options: AnthropicProviderOptions,
+  env: NodeJS.ProcessEnv,
+): ResolvedAuth {
+  const authToken = options.authToken ?? env["ANTHROPIC_AUTH_TOKEN"];
+  const apiKey = options.apiKey ?? env["ANTHROPIC_API_KEY"];
+  const baseURL = options.baseUrl ?? env["ANTHROPIC_BASE_URL"];
+
+  if (!authToken && !apiKey) {
+    throw new Error(
+      "No credentials found. Set ANTHROPIC_API_KEY, or run `claude setup-token` " +
+        "and set ANTHROPIC_AUTH_TOKEN, or configure one under [provider.*] in " +
+        "config.toml.",
+    );
+  }
+
+  return {
+    apiKey: authToken ? null : (apiKey ?? null),
+    authToken: authToken ?? null,
+    ...(baseURL ? { baseURL } : {}),
+  };
+}
+
 export interface AnthropicProviderOptions {
   /** Defaults to claude-opus-5. */
   model?: string;
@@ -35,27 +76,14 @@ export class AnthropicProvider implements LanguageModel {
     this.#model = options.model ?? "claude-opus-5";
     this.id = `anthropic:${this.#model}`;
 
-    const authToken = options.authToken ?? process.env["ANTHROPIC_AUTH_TOKEN"];
-    const apiKey = options.apiKey ?? process.env["ANTHROPIC_API_KEY"];
-    const baseURL = options.baseUrl ?? process.env["ANTHROPIC_BASE_URL"];
+    const auth = resolveAuth(options, process.env);
 
-    if (!authToken && !apiKey) {
-      throw new Error(
-        "No credentials found. Set ANTHROPIC_API_KEY or ANTHROPIC_AUTH_TOKEN, " +
-          "or configure one under [provider.*] in config.toml.",
-      );
-    }
-
-    // Sending both an API key and a bearer token gets the request rejected,
-    // so pass exactly one. The OAuth token wins if both are present.
     this.#client = new Anthropic({
-      ...(authToken
-        ? {
-            authToken,
-            defaultHeaders: { "anthropic-beta": OAUTH_BETA_HEADER },
-          }
-        : { apiKey }),
-      ...(baseURL ? { baseURL } : {}),
+      ...auth,
+      // The OAuth flow needs this header; an API key does not.
+      ...(auth.authToken
+        ? { defaultHeaders: { "anthropic-beta": OAUTH_BETA_HEADER } }
+        : {}),
     });
   }
 
