@@ -2,6 +2,7 @@
 import { parseArgs } from "node:util";
 import { createInterface } from "node:readline/promises";
 import { createSession, loadConfig, defaultConfigPath } from "@datacode/core";
+import { startServer, type ServerOptions } from "@datacode/server";
 import { renderEvent } from "./render.ts";
 
 const USAGE = `datacode - a coding agent for people who work with data
@@ -9,6 +10,7 @@ const USAGE = `datacode - a coding agent for people who work with data
 Usage:
   datacode "<question>"   Answer once and exit
   datacode                Interactive session
+  datacode serve          Run the HTTP + SSE server for other frontends
 
 Options:
   -w, --workspace <dir>   Where to look for data files (default: cwd)
@@ -16,6 +18,8 @@ Options:
   -p, --provider <name>   Provider name from config.toml
   -s, --system <path>     File holding the system prompt
   -c, --config <path>     Config file (default: ${defaultConfigPath()})
+      --port <n>          Port for serve (default: 4747)
+      --host <addr>       Address for serve (default: 127.0.0.1)
   -h, --help              Show this help
 `;
 
@@ -29,6 +33,8 @@ async function main(): Promise<number> {
       provider: { type: "string", short: "p" },
       system: { type: "string", short: "s" },
       config: { type: "string", short: "c" },
+      port: { type: "string" },
+      host: { type: "string" },
       help: { type: "boolean", short: "h" },
     },
   });
@@ -39,6 +45,15 @@ async function main(): Promise<number> {
   }
 
   const config = await loadConfig(values.config);
+
+  if (positionals[0] === "serve") {
+    return serve({
+      config,
+      workspaceRoot: values.workspace ?? process.cwd(),
+      port: values.port ? Number(values.port) : 4747,
+      host: values.host,
+    });
+  }
   const session = await createSession({
     config,
     workspaceRoot: values.workspace ?? process.cwd(),
@@ -59,6 +74,26 @@ async function main(): Promise<number> {
   } finally {
     await session.close();
   }
+}
+
+async function serve(options: ServerOptions): Promise<number> {
+  const server = await startServer(options);
+
+  process.stdout.write(
+    `DataCode server listening on ${server.url}\n` +
+      `workspace: ${options.workspaceRoot}\n` +
+      `Ctrl-C to stop\n`,
+  );
+
+  await new Promise<void>((resolve) => {
+    const stop = () => resolve();
+    process.once("SIGINT", stop);
+    process.once("SIGTERM", stop);
+  });
+
+  process.stdout.write("\nShutting down...\n");
+  await server.close();
+  return 0;
 }
 
 async function repl(session: Awaited<ReturnType<typeof createSession>>) {

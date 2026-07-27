@@ -10,6 +10,7 @@
   "types": "./dist/index.d.ts",
   "dependencies": {
     "@datacode/core": "*",
+    "@datacode/server": "*",
     "@datacode/shared": "*"
   }
 }

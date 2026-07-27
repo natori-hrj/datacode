@@ -91,17 +91,20 @@ export class AnthropicProvider implements LanguageModel {
     request: ModelRequest,
     onTextDelta?: (text: string) => void,
   ): Promise<ModelResponse> {
-    const stream = this.#client.messages.stream({
-      model: this.#model,
-      max_tokens: request.maxTokens,
-      system: request.system,
-      // Current models take adaptive thinking plus an effort level; the old
-      // fixed token budget is gone.
-      thinking: { type: "adaptive" },
-      output_config: { effort: request.effort ?? "high" },
-      tools: request.tools.map(toAnthropicTool),
-      messages: request.messages.map(toAnthropicMessage),
-    });
+    const stream = this.#client.messages.stream(
+      {
+        model: this.#model,
+        max_tokens: request.maxTokens,
+        system: request.system,
+        // Current models take adaptive thinking plus an effort level; the old
+        // fixed token budget is gone.
+        thinking: { type: "adaptive" },
+        output_config: { effort: request.effort ?? "high" },
+        tools: request.tools.map(toAnthropicTool),
+        messages: request.messages.map(toAnthropicMessage),
+      },
+      request.signal ? { signal: request.signal } : undefined,
+    );
 
     if (onTextDelta) {
       stream.on("text", onTextDelta);

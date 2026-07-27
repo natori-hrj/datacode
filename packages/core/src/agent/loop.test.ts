@@ -256,6 +256,104 @@ describe("Agent.run", () => {
     });
   });
 
+  describe("abort", () => {
+    it("ends the turn without calling the model when already aborted", async () => {
+      const model = new StubModel([textResponse("never sent")]);
+      const agent = new Agent({ model, tools: [] });
+      const events: AgentEvent[] = [];
+
+      await agent.run("go", (e) => events.push(e), {
+        signal: AbortSignal.abort(),
+      });
+
+      expect(model.requests).toHaveLength(0);
+      expect(events).toEqual([
+        {
+          type: "turn_end",
+          stopReason: "aborted",
+          usage: { inputTokens: 0, outputTokens: 0 },
+        },
+      ]);
+    });
+
+    it("still returns a tool_result for every tool_use it was given", async () => {
+      // The API rejects a turn where a tool_use has no matching tool_result,
+      // so an abort mid-way must not leave the conversation unresumable.
+      const controller = new AbortController();
+      const model = new StubModel([
+        {
+          content: [
+            { type: "tool_use", id: "tu_1", name: "slow", input: {} },
+            { type: "tool_use", id: "tu_2", name: "slow", input: {} },
+          ],
+          raw: [],
+          stopReason: "tool_use",
+          usage: { inputTokens: 1, outputTokens: 1 },
+        },
+      ]);
+      const agent = new Agent({
+        model,
+        tools: [
+          stubTool({
+            name: "slow",
+            run: async () => {
+              controller.abort(); // aborts partway through the batch
+              return { content: "done" };
+            },
+          }),
+        ],
+      });
+
+      await agent.run("go", () => {}, { signal: controller.signal });
+
+      const lastTurn = agent.messages.at(-1)!;
+      expect(lastTurn.role).toBe("user");
+      expect(lastTurn.content).toHaveLength(2);
+      expect(lastTurn.content.map((b) => b.type)).toEqual([
+        "tool_result",
+        "tool_result",
+      ]);
+      // The second one never ran, but the model is still told what happened.
+      expect(lastTurn.content[1]).toMatchObject({
+        toolUseId: "tu_2",
+        isError: true,
+      });
+    });
+
+    it("treats a rejected request as an abort rather than an error", async () => {
+      const controller = new AbortController();
+      controller.abort();
+
+      const model: LanguageModel = {
+        id: "stub:aborting",
+        generate: async () => {
+          throw new Error("The operation was aborted");
+        },
+      };
+      const agent = new Agent({ model, tools: [] });
+      const events: AgentEvent[] = [];
+
+      await agent.run("go", (e) => events.push(e), {
+        signal: controller.signal,
+      });
+
+      expect(events.at(-1)).toMatchObject({ stopReason: "aborted" });
+      expect(events.some((e) => e.type === "error")).toBe(false);
+    });
+
+    it("propagates a genuine failure instead of hiding it as an abort", async () => {
+      const model: LanguageModel = {
+        id: "stub:failing",
+        generate: async () => {
+          throw new Error("rate limited");
+        },
+      };
+      const agent = new Agent({ model, tools: [] });
+
+      await expect(agent.run("go", () => {})).rejects.toThrow("rate limited");
+    });
+  });
+
   it("stops and reports once the tool-call ceiling is reached", async () => {
     const model = new StubModel(
       Array.from({ length: 5 }, () => toolUseResponse("noop", {})),

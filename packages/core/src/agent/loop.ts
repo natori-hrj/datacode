@@ -50,30 +50,50 @@ export class Agent {
     return this.#messages;
   }
 
+  get tools(): readonly ToolDefinition[] {
+    return this.#options.tools;
+  }
+
   /**
    * Handle one turn of user input, looping while the model keeps calling
    * tools and returning once it stops.
+   *
+   * Aborting stops the in-flight request and ends the turn. The conversation
+   * is left intact, so the next turn continues from wherever it stopped.
    */
   async run(
     userInput: string,
     onEvent: (event: AgentEvent) => void,
+    options: { signal?: AbortSignal } = {},
   ): Promise<void> {
+    const { signal } = options;
+
     this.#messages.push({
       role: "user",
       content: [{ type: "text", text: userInput }],
     });
 
     for (let iteration = 0; iteration < this.#options.maxIterations; iteration++) {
-      const response = await this.#options.model.generate(
-        {
-          system: this.#options.system,
-          messages: this.#messages,
-          tools: this.#options.tools,
-          maxTokens: this.#options.maxTokens,
-          effort: this.#options.effort,
-        },
-        (text) => onEvent({ type: "text_delta", text }),
-      );
+      if (signal?.aborted) return this.#abort(onEvent);
+
+      let response;
+      try {
+        response = await this.#options.model.generate(
+          {
+            system: this.#options.system,
+            messages: this.#messages,
+            tools: this.#options.tools,
+            maxTokens: this.#options.maxTokens,
+            effort: this.#options.effort,
+            ...(signal ? { signal } : {}),
+          },
+          (text) => onEvent({ type: "text_delta", text }),
+        );
+      } catch (error) {
+        // An abort surfaces here as a rejected request, not as a return value.
+        if (signal?.aborted) return this.#abort(onEvent);
+        throw error;
+      }
 
       this.#messages.push({
         role: "assistant",
@@ -97,6 +117,18 @@ export class Agent {
 
       const results: ContentBlock[] = [];
       for (const toolUse of toolUses) {
+        if (signal?.aborted) {
+          // The model is owed a result for every tool_use block it emitted, or
+          // the conversation cannot be resumed. Fill the rest in as aborted.
+          results.push({
+            type: "tool_result",
+            toolUseId: toolUse.id,
+            content: "Aborted by the user before this tool ran.",
+            isError: true,
+          });
+          continue;
+        }
+
         onEvent({
           type: "tool_use",
           id: toolUse.id,
@@ -123,11 +155,21 @@ export class Agent {
 
       // Results from parallel tool calls go back as a single user turn.
       this.#messages.push({ role: "user", content: results });
+
+      if (signal?.aborted) return this.#abort(onEvent);
     }
 
     onEvent({
       type: "error",
       message: `Stopped after ${this.#options.maxIterations} tool calls.`,
+    });
+  }
+
+  #abort(onEvent: (event: AgentEvent) => void): void {
+    onEvent({
+      type: "turn_end",
+      stopReason: "aborted",
+      usage: { inputTokens: 0, outputTokens: 0 },
     });
   }
 

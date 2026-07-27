@@ -12,6 +12,8 @@ export interface ModelRequest {
   tools: ToolDefinition[];
   maxTokens: number;
   effort?: Effort;
+  /** Aborts the request while it is in flight. */
+  signal?: AbortSignal;
 }
 
 export interface ModelResponse {
